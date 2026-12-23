@@ -23,6 +23,27 @@ public class UnboxTests
         Assert.Equal(Unbox.Norm("Hardwired… to Self‐Destruct"), Unbox.Norm("Hardwired to Self-Destruct"));
     }
 
+    [Theory]
+    [InlineData("東京", "東京", true)]
+    [InlineData(" 東京", "東京 ", true)]
+    [InlineData("東京", "大阪", false)]
+    [InlineData("東京", "Tokyo", false)]
+    [InlineData("Кино", "КИНО", true)]
+    [InlineData("Mötley Crüe", "MOTLEY CRUE!", true)]
+    public void TitlesWithNoLatinLettersAreComparedAsWritten(string a, string b, bool same) =>
+        Assert.Equal(same, Unbox.SameTitle(a, b));
+
+    [Fact]
+    public void AJapaneseTitleDoesNotTakeAnotherAlbumsYear()
+    {
+        var search = Search("""
+            {"id": "osaka", "title": "大阪", "score": 100, "first-release-date": "1972"},
+            {"id": "tokyo", "title": "東京", "score": 95, "first-release-date": "1989"}
+            """);
+        Assert.Equal(("tokyo", "1989"), Unbox.Pick(search, "東京"));
+        Assert.Null(Unbox.Pick(search, "京都"));
+    }
+
     private static JsonElement Search(string groups) => JsonDocument.Parse($$"""{"release-groups": [{{groups}}]}""").RootElement;
 
     // 2026-09-21: taking the first hit filed Eagles under a 1996 live album.

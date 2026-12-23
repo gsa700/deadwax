@@ -73,7 +73,7 @@ public static partial class Unbox
 
         var tags = FlacTags.Read(flac);
         var album = tags.FirstOrDefault(t => t.Key == "ALBUM").Value;
-        if (Norm(album) == Norm(title)) return new(null, "already tagged as its own album");
+        if (SameTitle(album, title)) return new(null, "already tagged as its own album");
         var artist = tags.FirstOrDefault(t => t.Key == "ALBUMARTIST").Value
                      ?? Path.GetFileName(Path.GetDirectoryName(albumDir)!);
 
@@ -122,7 +122,7 @@ public static partial class Unbox
             var secondary = g.TryGetProperty("secondary-types", out var s) && s.ValueKind == JsonValueKind.Array
                 ? s.EnumerateArray().Select(x => (x.GetString() ?? "").ToLowerInvariant()).ToHashSet() : [];
             if (secondary.Overlaps(["compilation", "interview", "remix", "dj-mix"])) continue;
-            if (Norm(Str(g, "title")) != Norm(title)) continue;
+            if (!SameTitle(Str(g, "title"), title)) continue;
             var score = g.TryGetProperty("score", out var sc) ? sc.ValueKind == JsonValueKind.Number ? sc.GetInt32() : int.TryParse(sc.GetString(), out var n) ? n : 0 : 0;
             if (score < 90) continue;
             var date = Str(g, "first-release-date");
@@ -216,6 +216,17 @@ public static partial class Unbox
         foreach (var c in (s ?? "").Normalize(NormalizationForm.FormKD).ToLowerInvariant())
             if (char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c)) sb.Append(c);
         return sb.ToString();
+    }
+
+    /// One title, ignoring case, accents and punctuation. A title with no Latin
+    /// letters or digits (a Japanese album) has nothing left in Norm, so any two
+    /// would be one: those are compared as they are written.
+    public static bool SameTitle(string? a, string? b)
+    {
+        var (x, y) = (Norm(a), Norm(b));
+        if (x.Length > 0 || y.Length > 0) return x == y;
+        static string Plain(string? s) => (s ?? "").Trim().Normalize(NormalizationForm.FormKC);
+        return string.Equals(Plain(a), Plain(b), StringComparison.OrdinalIgnoreCase);
     }
 
     private static string? FirstFlac(string dir) =>
