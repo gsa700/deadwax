@@ -916,11 +916,18 @@ public sealed partial class MainWindow : Window
                 var after = await Task.Run(() => PostRip.RunAsync(dir, unbox, observer.Say, ct), ct);
                 if (after.AlbumDirectory != dir)
                     steps.Add(new StepRow { Name = "Filed as its own album", Ok = true, Detail = Path.GetFileName(after.AlbumDirectory) });
+                else if (unbox)
+                    steps.Add(new StepRow { Name = "Filed as its own album", Ok = false, Detail = after.Notes.FirstOrDefault(n => n.StartsWith("Not filed", StringComparison.Ordinal)) ?? "It stays with its set" });
                 dir = after.AlbumDirectory;
                 steps.Add(new StepRow { Name = "Front cover", Ok = File.Exists(Path.Combine(dir, "cover.jpg")), Detail = File.Exists(Path.Combine(dir, "cover.jpg")) ? "cover.jpg" : "None in the Cover Art Archive" });
                 if (Filing.Current.BackCover)
                     steps.Add(new StepRow { Name = "Back cover", Ok = File.Exists(Path.Combine(dir, "back.jpg")), Detail = File.Exists(Path.Combine(dir, "back.jpg")) ? "back.jpg" : "None in the Cover Art Archive" });
-                foreach (var note in after.Notes) _vm.Log.Add("note: " + note);
+                foreach (var note in after.Notes)
+                {
+                    _vm.Log.Add("note: " + note);
+                    // The window's log goes with the window; deadwax.log stays.
+                    Console.WriteLine($"[post-rip] {Path.GetFileName(dir)}: {note}");
+                }
             }
 
             // This album against the choices in Preferences > Filing.

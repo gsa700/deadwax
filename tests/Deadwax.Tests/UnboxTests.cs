@@ -44,6 +44,38 @@ public class UnboxTests
         Assert.Null(Unbox.Pick(search, "京都"));
     }
 
+    // Two bands called Kingdom Come, each with an album of that name (2026-12-26).
+    [Fact]
+    public void TheBandIsAskedForByItsIdWhenTheTagsHaveIt()
+    {
+        const string id = "11111111-2222-4333-8444-555555555555";
+        Assert.StartsWith($"arid:{id} AND releasegroup:\"Kingdom Come\" AND ", Unbox.Query("Kingdom Come", id, "Kingdom Come"));
+        Assert.StartsWith("artist:\"Kingdom Come\" AND ", Unbox.Query("Kingdom Come", null, "Kingdom Come"));
+        Assert.StartsWith("artist:\"Kingdom Come\" AND ", Unbox.Query("Kingdom Come", "x OR artist:y", "Kingdom Come"));
+        Assert.Contains("releasegroup:\"The Hits\"", Unbox.Query("A", null, "The \"Hits\""));
+    }
+
+    [Fact]
+    public async Task ABusyMusicBrainzIsAskedAgainAndAnAnswerIsNot()
+    {
+        TimeSpan[] pauses = [TimeSpan.Zero, TimeSpan.Zero];
+        var busy = new Unbox.Decision(null, "MusicBrainz could not be asked (503)", Unasked: true);
+        var plan = new Unbox.Decision(new Unbox.Plan("A", "T", "1988", "id", "/x"), null);
+        var asked = 0;
+        var said = new List<string>();
+        Assert.Same(plan, await Unbox.AskUntilAnsweredAsync(() => Task.FromResult(++asked < 3 ? busy : plan), pauses, said.Add));
+        Assert.Equal((3, 2), (asked, said.Count));
+
+        asked = 0;
+        Assert.Same(busy, await Unbox.AskUntilAnsweredAsync(() => { asked++; return Task.FromResult(busy); }, pauses, said.Add));
+        Assert.Equal(3, asked);
+
+        asked = 0;
+        var no = new Unbox.Decision(null, "does not resolve");
+        Assert.Same(no, await Unbox.AskUntilAnsweredAsync(() => { asked++; return Task.FromResult(no); }, pauses, said.Add));
+        Assert.Equal(1, asked);
+    }
+
     private static JsonElement Search(string groups) => JsonDocument.Parse($$"""{"release-groups": [{{groups}}]}""").RootElement;
 
     // 2026-09-21: taking the first hit filed Eagles under a 1996 live album.

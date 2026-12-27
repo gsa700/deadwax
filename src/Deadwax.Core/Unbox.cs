@@ -40,7 +40,8 @@ public static partial class Unbox
     public sealed record Plan(string Artist, string Title, string Year, string ReleaseGroupId, string Target);
 
     /// Plan is set when the disc can be split; otherwise Reason says why not.
-    public sealed record Decision(Plan? Plan, string? Reason);
+    /// Unasked: MusicBrainz did not answer, so asking again later may well do.
+    public sealed record Decision(Plan? Plan, string? Reason, bool Unasked = false);
 
     public sealed record Result(string AlbumDirectory, bool FrontReplaced);
 
@@ -61,6 +62,36 @@ public static partial class Unbox
         return title.Length == 0 ? null : title;
     }
 
+    /// The search for the album this disc was. By the band's own id when the
+    /// tags have it: by name alone, another band of the same name with an album
+    /// of the same title is as good a match, and the earlier one won (Kingdom
+    /// Come, 1972 over 1988). A title's own quotes are typography; they are
+    /// dropped rather than escaped, and the hit is matched against the title
+    /// afterwards anyway.
+    public static string Query(string artist, string? artistId, string title)
+    {
+        var who = artistId is not null && WebLimits.IsMbid(artistId) ? $"arid:{artistId}" : $"artist:\"{artist.Replace("\"", "")}\"";
+        return $"{who} AND releasegroup:\"{title.Replace("\"", "")}\" AND (primarytype:Album OR primarytype:EP)";
+    }
+
+    /// How long to leave MusicBrainz alone before asking again, when it did not
+    /// answer. The client has by then tried for some twenty seconds itself.
+    public static readonly TimeSpan[] AskAgainAfter = [TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60)];
+
+    /// `ask` until MusicBrainz has answered, or the pauses run out.
+    public static async Task<Decision> AskUntilAnsweredAsync(Func<Task<Decision>> ask, IReadOnlyList<TimeSpan> pauses, Action<string> say, CancellationToken ct = default)
+    {
+        var decision = await ask();
+        foreach (var pause in pauses)
+        {
+            if (!decision.Unasked) break;
+            say($"  {decision.Reason}; asking again in {pause.TotalSeconds:0} seconds.");
+            await Task.Delay(pause, ct);
+            decision = await ask();
+        }
+        return decision;
+    }
+
     /// What it would do with this disc, asking MusicBrainz; writes nothing.
     public static async Task<Decision> PlanAsync(string albumDir, MusicBrainzClient mb, CancellationToken ct = default)
     {
@@ -77,15 +108,14 @@ public static partial class Unbox
         var artist = tags.FirstOrDefault(t => t.Key == "ALBUMARTIST").Value
                      ?? Path.GetFileName(Path.GetDirectoryName(albumDir)!);
 
-        // A title's own quotes are typography; they are dropped rather than
-        // escaped, and the hit is matched against the title afterwards anyway.
-        var query = $"artist:\"{artist.Replace("\"", "")}\" AND releasegroup:\"{title.Replace("\"", "")}\" AND (primarytype:Album OR primarytype:EP)";
+        var artistId = tags.FirstOrDefault(t => t.Key == "MUSICBRAINZ_ALBUMARTISTID").Value;
+        var query = Query(artist, artistId, title);
         JsonDocument? found;
-        try { found = await mb.SearchReleaseGroupsAsync(query, 5, ct); }
+        try { found = await mb.SearchReleaseGroupsAsync(query, 25, ct); }
         catch (Exception e) when (e is HttpRequestException or MusicBrainzException or JsonException
                                     || (e is TaskCanceledException && !ct.IsCancellationRequested))
         {
-            return new(null, $"MusicBrainz could not be asked ({e.Message})");
+            return new(null, $"MusicBrainz could not be asked ({e.Message})", Unasked: true);
         }
         (string Id, string Year)? hit;
         string? groupTitle = null;

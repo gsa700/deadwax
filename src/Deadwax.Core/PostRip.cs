@@ -32,7 +32,8 @@ public static class PostRip
             say("This disc is part of a set; looking up the album it originally was...");
             Unbox.Decision decision;
             using (var mb = new MusicBrainzClient())
-                decision = await Unbox.PlanAsync(albumDir, mb, ct);
+                // Kept with the set, the answer is only for the log: not waited for.
+                decision = await Unbox.AskUntilAnsweredAsync(() => Unbox.PlanAsync(albumDir, mb, ct), unbox ? Unbox.AskAgainAfter : [], say, ct);
             if (decision.Plan is not { } plan)
             {
                 say($"  left as part of the set: {decision.Reason}.");
